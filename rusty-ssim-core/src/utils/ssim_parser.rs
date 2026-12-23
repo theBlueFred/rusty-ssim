@@ -77,7 +77,9 @@ pub fn parse_segment_record<'a>(
     line: &'a str,
     persistent_carriers: &CarrierRecord,
 ) -> Option<SegmentRecords<'a>> {
-    // Must be Owned: format! and carrier lifetime
+    // Must be Owned: format! and carrier lifetime.
+    // The itinerary variation overflow is byte 28 on segment records (byte 128 on flight
+    // records); byte 128 here is inside the free-text data field.
     let flight_designator = Cow::Owned(format!(
         "{}_{}{}{} {} {}",
         &line[2..5],
@@ -85,7 +87,7 @@ pub fn parse_segment_record<'a>(
         &line[5..9],
         &line[1..2],
         &line[9..11],
-        &line[127..128]
+        &line[27..28]
     ));
     let control_duplicate_indicator =
         Cow::Owned(persistent_carriers.control_duplicate_indicator.clone());

@@ -2,6 +2,12 @@ use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3_polars::PyDataFrame;
 
+use pyo3::types::PyDict;
+use rusty_ssim_core::{BigQueryOptions, ReadSeek, ssim_to_bigquery_parquet};
+use std::fs::File;
+use std::io::{Error, Read, Seek, SeekFrom};
+use std::path::PathBuf;
+
 pub use rusty_ssim_core::{ssim_to_csv, ssim_to_dataframe, ssim_to_dataframes, ssim_to_parquets};
 
 #[inline(always)]
@@ -98,11 +104,83 @@ fn parse_ssim_to_dataframe(
     Ok(PyDataFrame(ssim_dataframe))
 }
 
+/// A seekable binary Python file object, such as a Cloud Storage blob opened for reading.
+struct PythonFile(Py<PyAny>);
+
+impl Read for PythonFile {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        Python::attach(|py| {
+            let data = self.0.call_method1(py, "read", (buf.len(),))?;
+            let data: &[u8] = data.extract(py)?;
+            let target = buf
+                .get_mut(..data.len())
+                .ok_or_else(|| value_error("read() returned too many bytes".to_string()))?;
+            target.copy_from_slice(data);
+            Ok(data.len())
+        })
+        .map_err(|e: PyErr| Error::other(e))
+    }
+}
+
+impl Seek for PythonFile {
+    fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
+        let (offset, whence) = match position {
+            SeekFrom::Start(n) => (n as i64, 0),
+            SeekFrom::Current(n) => (n, 1),
+            SeekFrom::End(n) => (n, 2),
+        };
+        Python::attach(|py| {
+            self.0.call_method1(py, "seek", (offset, whence))?;
+            self.0.call_method0(py, "tell")?.extract(py)
+        })
+        .map_err(|e: PyErr| Error::other(e))
+    }
+}
+
+/// `source` is a path or a seekable binary file object. `snapshot_date` is in days since
+/// 1970-01-01. The typed wrapper is in `rustyssim/gcp.py`.
+#[pyfunction]
+fn _bigquery_parquet<'py>(
+    py: Python<'py>,
+    source: Bound<'py, PyAny>,
+    output_dir: PathBuf,
+    snapshot_date: i32,
+    source_name: String,
+    block_size: usize,
+    threads: Option<usize>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let source: Box<dyn ReadSeek> = match source.extract::<PathBuf>() {
+        Ok(path) => Box::new(File::open(path)?),
+        Err(_) => Box::new(PythonFile(source.unbind())),
+    };
+    let options = BigQueryOptions {
+        snapshot_date,
+        source_name,
+        block_size,
+        threads,
+    };
+    let stats = py
+        .detach(|| ssim_to_bigquery_parquet(source, &output_dir, &options))
+        .map_err(|e| runtime_error(format!("Failed to process SSIM file: {}", e)))?;
+
+    let result = PyDict::new(py);
+    result.set_item("bytes", stats.bytes)?;
+    result.set_item("carrier_sections", stats.carrier_sections)?;
+    result.set_item("flight_legs", stats.flight_legs)?;
+    result.set_item("segments", stats.segments)?;
+    result.set_item("orphan_segments", stats.orphan_segments)?;
+    result.set_item("skipped_records", stats.skipped_records)?;
+    result.set_item("invalid_values", stats.invalid_values)?;
+    result.set_item("files", stats.files)?;
+    Ok(result)
+}
+
 #[pymodule]
 fn rustyssim(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(parse_ssim_to_dataframe, m)?)?;
     m.add_function(wrap_pyfunction!(split_ssim_to_dataframes, m)?)?;
     m.add_function(wrap_pyfunction!(parse_ssim_to_csv, m)?)?;
     m.add_function(wrap_pyfunction!(parse_ssim_to_parquets, m)?)?;
+    m.add_function(wrap_pyfunction!(_bigquery_parquet, m)?)?;
     Ok(())
 }

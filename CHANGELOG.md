@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `rustyssim.gcp`: load plain, `.gz` or `.zip` SSIM files from Cloud Storage into a partitioned BigQuery table with nested segments, and a daily flights view. See [docs/bigquery.md](docs/bigquery.md).
+
+### Fixed
+
+- Segments with text at byte 128 were missing from combined output. The itinerary variation overflow is now read from byte 28 of segment records. This also corrects `flight_designator` in the split segment output.
+- Parquet export overwrote a file when an airline had more than one carrier section, such as one per season. Later sections are now written with a numeric suffix, e.g. `ssim_XX__2.parquet`.
+
 ## [0.6.0] - 2026-02-21
 
 ### ⚠️ Breaking Changes

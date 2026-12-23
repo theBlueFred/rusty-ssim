@@ -13,10 +13,18 @@ polars.workspace = true
 serde.workspace = true
 rand.workspace = true
 rayon = "1.12.0"
+polars-arrow = "0.55.2"
+crossbeam-channel = "0.5.15"
+crc32fast = "1.4"
+deflate64 = "0.1.9"
+flate2 = { version = "1.1.2", default-features = false, features = ["zlib-rs"] }
+memchr = "2.7"
+zip = { version = "9.10.1", default-features = false }
 
 [lib]
 name = "rusty_ssim_core"
 
 [dev-dependencies]
+flate2 = "1.1.2"
 tempfile.workspace = true
 polars-testing.workspace = true

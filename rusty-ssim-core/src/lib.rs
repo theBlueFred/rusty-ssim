@@ -13,6 +13,8 @@ pub mod records {
     pub mod segment_records;
 }
 
+pub mod bigquery;
+
 mod generators {
     pub mod ssim_dataframe;
 }
@@ -20,6 +22,9 @@ mod generators {
 mod converters {
     pub mod ssim_polars;
 }
+
+// Public API for BigQuery-ready Parquet
+pub use crate::bigquery::{BigQueryOptions, BigQueryStats, ReadSeek, ssim_to_bigquery_parquet};
 
 // Public API from unified reader
 pub use crate::utils::ssim_exporters::to_parquet;

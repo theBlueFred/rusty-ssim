@@ -99,6 +99,9 @@ docker run --rm -v "${PWD}:/data" wcagreen/rusty-ssim:latest @args
 ### 📖 [Python API Documentation](https://github.com/wcagreen/rusty-ssim/blob/main/docs/python.md)
 Complete reference for all Python functions with examples, parameters, and return values.
 
+### ☁️ [Loading into BigQuery](docs/bigquery.md)
+Load multi-GB `.zip` or `.gz` files from Cloud Storage into BigQuery from a Workbench notebook.
+
 ### 💻 [CLI Documentation](https://github.com/wcagreen/rusty-ssim/blob/main/docs/cli-usage.md) 
 Comprehensive guide for command-line usage, performance tuning, and integration examples.
 

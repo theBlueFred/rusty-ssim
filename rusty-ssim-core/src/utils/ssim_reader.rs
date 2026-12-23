@@ -18,6 +18,7 @@ use crate::utils::ssim_parser::{
 };
 use polars::prelude::*;
 use rayon::prelude::*;
+use std::collections::HashMap;
 use std::fs::{File, OpenOptions, create_dir_all};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -556,6 +557,9 @@ pub struct ParquetWriterProcessor {
     accumulated_batches: Vec<DataFrame>,
     /// Stores (airline_designator, control_duplicate_indicator) for filename generation
     current_carrier_info: Option<(String, String)>,
+    /// How many files were written for each carrier in this run. An airline can have several
+    /// carrier sections (e.g. one per season), which must not overwrite each other.
+    files_per_carrier: HashMap<String, usize>,
     condense_segments: bool,
     serialize_segments: bool,
 }
@@ -591,12 +595,13 @@ impl ParquetWriterProcessor {
             compression: compression.unwrap_or("uncompressed").to_string(),
             accumulated_batches: Vec::new(),
             current_carrier_info: None,
+            files_per_carrier: HashMap::new(),
             condense_segments,
             serialize_segments,
         })
     }
 
-    fn build_filename(&self, airline: &str, control: &str) -> String {
+    fn build_filename(&self, airline: &str, control: &str, section: usize) -> String {
         let airline = airline.trim();
         let control = control.trim();
 
@@ -604,6 +609,12 @@ impl ParquetWriterProcessor {
             format!("{}_{}", airline, control)
         } else {
             format!("{}_", airline)
+        };
+        // The first section keeps the plain name; later ones get a numeric suffix.
+        let carrier_name = if section > 1 {
+            format!("{}_{}", carrier_name, section)
+        } else {
+            carrier_name
         };
 
         match self.compression.as_str() {
@@ -626,7 +637,13 @@ impl ParquetWriterProcessor {
             .as_ref()
             .ok_or_else(|| PolarsError::ComputeError("No carrier info for parquet file".into()))?;
 
-        let filename = self.build_filename(airline, control);
+        let section = self
+            .files_per_carrier
+            .entry(format!("{}_{}", airline, control))
+            .and_modify(|n| *n += 1)
+            .or_insert(1);
+        let section = *section;
+        let filename = self.build_filename(airline, control, section);
         let file_path: PathBuf = Path::new(&self.output_path).join(filename);
 
         // Concat all batches for this carrier
